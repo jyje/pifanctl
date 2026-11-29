@@ -1,0 +1,11 @@
+serviceMonitor:
+  enabled: true
+monitoring:
+  prometheusRule:
+    enabled: true
+  grafanaDashboard:
+    enabled: true
+    mode: grafanaOperator
+    instanceSelector:
+      matchLabels:
+        dashboards: example

@@ -148,8 +148,7 @@ worker report는 최대 90초까지 유효합니다. 안정 상태의 status 쓰
 발행하고 프로세스 내 같은 reason의 빈도를 제한합니다. cluster scoped CR의
 Event는 `default`에 저장하며 차트는 해당 namespace에 Event 생성 권한만 부여합니다.
 Event API 실패는 로그와 재시도로 처리하고 heartbeat 갱신을 막지 않습니다. alpha는 세부 사유를 담은
-Ready condition 하나를 구현했습니다. 추가 진단 conditions와 기본 alert rule은
-후속 개선입니다. metrics에는 node/fan/zone을 쓰고 hash를 무한한 label로 쌓지 않습니다.
+Ready condition 하나를 구현했습니다. 추가 진단 conditions는 후속 개선입니다. metrics에는 node/fan/zone을 쓰고 hash를 무한한 label로 쌓지 않습니다.
 duty는 명령 PWM이며 RPM이 아닙니다. 팬이 물리적으로 멈추거나 전원이 꺼지는 상황의
 냉각을 보증하지 않습니다.
 
@@ -159,9 +158,10 @@ duty는 명령 PWM이며 RPM이 아닙니다. 팬이 물리적으로 멈추거�
 NetworkPolicy를 설정합니다. worker Service는 unready endpoint도 공개하므로
 failsafe 중에도 `pifanctl_worker_fan_ready == 0` 지표를 수집할 수 있습니다.
 agent 재사용과 관리형 agent 모두 worker ServiceMonitor를 제공합니다. 기존
-controller 경보와 dashboard는 worker duty/readiness 지표로 명시적으로 이관하고,
-온도 경보와 scrape 실패 감시를 유지합니다. absent-series 경보는 설치나 팬 목록으로
-범위를 제한합니다.
+controller 경보와 dashboard는 v1이 내보내지 않는 지표를 조회합니다. 대신 chart의
+`monitoring.prometheusRule`과 `monitoring.grafanaDashboard`를 켜고, 값이 들어오는지
+확인한 뒤 기존 정의를 제거합니다.
+[Monitoring](../../charts/pifanctl-operator/README.md#monitoring)을 참고합니다.
 
 ## 06: 삭제와 이관을 진행합니다
 

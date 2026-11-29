@@ -31,6 +31,8 @@ helm upgrade --install pifanctl charts/pifanctl-operator \
 | `networkPolicy.workerEgress.enabled` | Opt in to a worker egress policy allowing only DNS and Prometheus (default `false`) |
 | `networkPolicy.workerEgress.*Selector`, `prometheusPort` | Where DNS and Prometheus run. They must match every CoolingZone `telemetry.prometheusURL` |
 | `serviceMonitor.enabled` | Create worker and managed-agent ServiceMonitors if Prometheus Operator is installed |
+| `monitoring.prometheusRule.enabled` | Create the v1 alerts and recording rule. Requires `serviceMonitor.enabled` |
+| `monitoring.grafanaDashboard.enabled` | Create the v1 dashboard as a ConfigMap or a `GrafanaDashboard` |
 
 The canonical default uses Python 3.14. For the documented legacy-CA path, select
 `image.tag: v1.1.0-py312` explicitly and retain TLS verification. The app version
@@ -130,20 +132,52 @@ to disappear while the operator remains Ready. Only then delete the operator
 Application. The CRDs remain installed with their UIDs intact for other
 installations and future reinstallations.
 
-## Monitoring migration
+## Monitoring
 
-Worker metrics use `pifanctl_worker_fan_duty_percent` and
-`pifanctl_worker_fan_ready`, labeled by node and fan. The headless worker Service
-publishes unready endpoints so failsafe metrics remain scrapeable. Set
-`serviceMonitor.enabled=true`, the monitoring selector labels, and
+Worker metrics use `pifanctl_worker_*` names labeled by node and fan. The headless
+worker Service publishes unready endpoints so failsafe metrics remain scrapeable.
+Set `serviceMonitor.enabled=true`, the monitoring selector labels, and
 `networkPolicy.monitoringNamespaceSelector` for your Prometheus installation.
 This works with reused agents as well as chart-managed agents.
 
-Existing v0 controller alerts and dashboard queries need explicit migration.
-Preserve the agent temperature alerts, replace controller-duty absence checks
-with worker metrics, and alert on `pifanctl_worker_fan_ready == 0` plus scrape
-failures. An absent-series check should be scoped to the expected installation
-or fan inventory. Requested duty does not prove measured fan RPM.
+```yaml
+serviceMonitor:
+  enabled: true
+  labels: {release: prometheus}
+monitoring:
+  prometheusRule:
+    enabled: true
+    labels: {release: prometheus}
+  grafanaDashboard:
+    enabled: true
+    mode: grafanaOperator      # or configMap for the Grafana sidecar
+    namespace: monitoring
+    instanceSelector:
+      matchLabels: {dashboards: example}
+```
+
+| Alert | Fires when |
+| --- | --- |
+| `PifanctlFanNotReady` | A fan stays not ready for `fanNotReadyFor` (default 2m) |
+| `PifanctlFanStalled` | Duty is requested and the tachometer reads 0 RPM for 5m |
+| `PifanctlTachometerUnavailable` | A configured tachometer gives no reading for 10m |
+| `PifanctlFanMissing` | A fan seen within the last hour stops reporting for 5m |
+| `PifanctlWorkerMissing` | No worker reports any fan for 5m |
+| `PifanctlNodeHot`, `PifanctlNodeCritical` | A node is above `warningTemperature` or `criticalTemperature` |
+| `PifanctlTemperatureMissing` | No agent reports a temperature for 10m |
+| `PifanctlAgentDown` | A managed agent is not scraped for 5m |
+
+The alerts select the jobs created by this chart's ServiceMonitors, so several
+installations do not mask each other. With `agent.mode=reuse` the temperature
+alerts have no job selector. An installation without any Fan raises
+`PifanctlWorkerMissing`, so enable the rules once a Fan exists. The stall and
+tachometer alerts need `spec.feedback.tachometer`; without it, requested duty
+does not prove that a fan turns. The operator's own metrics are not scraped: a
+stopped operator shows up through workers that lose their heartbeat.
+
+When moving from the legacy `pifanctl` chart, enable the new rules and dashboard
+first, confirm that both receive data, then disable or remove the legacy ones. The
+legacy controller alerts query metrics that v1 does not export.
 
 When migrating an existing operator Deployment from RollingUpdate with
 server-side apply, remove its old rollingUpdate settings atomically before

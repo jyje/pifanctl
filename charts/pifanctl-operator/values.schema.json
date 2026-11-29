@@ -64,6 +64,32 @@
         "interval"
       ]
     },
+    "monitoring": {
+      "type": "object",
+      "properties": {
+        "prometheusRule": {
+          "type": "object",
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "labels": {"type": "object", "additionalProperties": {"type": "string"}},
+            "warningTemperature": {"type": "number"},
+            "criticalTemperature": {"type": "number"},
+            "fanNotReadyFor": {"type": "string", "pattern": "^[1-9][0-9]*[smh]$"}
+          }
+        },
+        "grafanaDashboard": {
+          "type": "object",
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "mode": {"enum": ["configMap", "grafanaOperator"]},
+            "labels": {"type": "object", "additionalProperties": {"type": "string"}},
+            "folder": {"type": "string"},
+            "namespace": {"type": "string"},
+            "instanceSelector": {"type": "object"}
+          }
+        }
+      }
+    },
     "extraResources": {
       "type": "array",
       "items": {
