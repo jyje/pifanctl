@@ -1,0 +1,117 @@
+{{- if .Values.monitoring.prometheusRule.enabled }}
+{{- if not .Values.serviceMonitor.enabled }}
+{{- fail "monitoring.prometheusRule.enabled requires serviceMonitor.enabled, because the alerts select the ServiceMonitor jobs" }}
+{{- end }}
+{{- $rule := .Values.monitoring.prometheusRule }}
+{{- $name := include "pifanctl.operatorName" . }}
+{{- $namespace := include "pifanctl.workerNamespace" . }}
+{{- $worker := printf "job=%q, namespace=%q" (printf "%s-worker" $name) $namespace }}
+{{- /* Reused agents belong to another installation, so their job name is unknown here. */}}
+{{- $agent := "" }}
+{{- if eq .Values.agent.mode "managed" }}
+{{- $agent = printf "job=%q, namespace=%q" (printf "%s-agent" $name) $namespace }}
+{{- end }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pifanctl.operatorLabels" . | nindent 4 }}
+    {{- with $rule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: pifanctl.rules
+      rules:
+        # Cheap to chart over months.
+        - record: pifanctl:node_temperature_max_celsius:max
+          expr: max(pifanctl_node_temperature_max_celsius{ {{- $agent -}} })
+    - name: pifanctl.temperature
+      rules:
+        - alert: PifanctlNodeHot
+          expr: max by (node) (pifanctl_node_temperature_max_celsius{ {{- $agent -}} }) > {{ $rule.warningTemperature }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ "{{ $labels.node }}" }} has been above {{ $rule.warningTemperature }}°C for 10 minutes"
+            description: '{{ "{{ $labels.node }}" }} is at {{ "{{ $value | printf \"%.1f\" }}" }}°C. Check the fan, airflow and workload placement.'
+        - alert: PifanctlNodeCritical
+          expr: max by (node) (pifanctl_node_temperature_max_celsius{ {{- $agent -}} }) > {{ $rule.criticalTemperature }}
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ "{{ $labels.node }}" }} is above {{ $rule.criticalTemperature }}°C and close to throttling"
+            description: '{{ "{{ $labels.node }}" }} is at {{ "{{ $value | printf \"%.1f\" }}" }}°C.'
+        - alert: PifanctlTemperatureMissing
+          expr: absent(pifanctl_node_temperature_max_celsius{ {{- $agent -}} })
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "No pifanctl agent reports a node temperature"
+            description: "Either no agent runs, or its metrics are not scraped. Fans that follow Prometheus cannot see the rack."
+        {{- if eq .Values.agent.mode "managed" }}
+        - alert: PifanctlAgentDown
+          expr: up{ {{- $agent -}} } == 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "pifanctl agent {{ "{{ $labels.pod }}" }} is not being scraped"
+            description: "The temperature of that node is missing, so a zone that includes it asks for failsafe duty."
+        {{- end }}
+    - name: pifanctl.fan
+      rules:
+        - alert: PifanctlFanNotReady
+          expr: max by (node, fan) (pifanctl_worker_fan_ready{ {{- $worker -}} }) == 0
+          for: {{ $rule.fanNotReadyFor }}
+          labels:
+            severity: critical
+          annotations:
+            summary: "Fan {{ "{{ $labels.fan }}" }} on {{ "{{ $labels.node }}" }} is not regulating"
+            description: "The worker cannot follow its curve and requests failsafe duty. Read the Fan status for the reason."
+        - alert: PifanctlFanStalled
+          expr: |-
+            max by (node, fan) (pifanctl_worker_fan_duty_percent{ {{- $worker -}} }) > 0
+            and on (node, fan)
+            max by (node, fan) (pifanctl_worker_fan_rpm{ {{- $worker -}} }) == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Fan {{ "{{ $labels.fan }}" }} on {{ "{{ $labels.node }}" }} is driven but not turning"
+            description: "PWM duty is requested and the tachometer counts no pulses. Check the fan, its power and the tachometer wiring."
+        - alert: PifanctlTachometerUnavailable
+          expr: |-
+            max by (node, fan) (pifanctl_worker_fan_tachometer_ready{ {{- $worker -}} }) == 0
+            unless on (node, fan)
+            pifanctl_worker_fan_rpm{ {{- $worker -}} }
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Fan {{ "{{ $labels.fan }}" }} on {{ "{{ $labels.node }}" }} has no RPM reading"
+            description: "The configured tachometer cannot be read, so a stalled fan would go unnoticed."
+        - alert: PifanctlFanMissing
+          expr: |-
+            max by (fan) (present_over_time(pifanctl_worker_fan_ready{ {{- $worker -}} }[1h]))
+            unless
+            max by (fan) (pifanctl_worker_fan_ready{ {{- $worker -}} })
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Fan {{ "{{ $labels.fan }}" }} stopped reporting"
+            description: "This fan reported within the last hour and does not now. Ignore it if the Fan was removed on purpose; it resolves after an hour."
+        - alert: PifanctlWorkerMissing
+          expr: absent(pifanctl_worker_fan_ready{ {{- $worker -}} })
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "No pifanctl worker reports a fan"
+            description: "Either no worker runs, or its metrics are not scraped. Fans may be unmanaged."
+{{- end }}

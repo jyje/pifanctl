@@ -175,7 +175,7 @@ Cluster scoped CR Events live in `default`; the chart grants only Event creation
 in that namespace. Event API failures are logged and retried without blocking
 heartbeat renewal.
 The alpha implements one Ready condition with detailed reasons; additional
-diagnostic conditions and stock alert rules remain future enhancements.
+diagnostic conditions remain a future enhancement.
 Metrics contain node/fan/zone labels, never a stream of config-hash labels.
 Duty is requested PWM, not RPM. The system does not detect a mechanically stuck
 fan or guarantee power-loss cooling.
@@ -219,9 +219,10 @@ Enable the chart's `serviceMonitor.enabled` and configure its selector labels
 and monitoring namespace NetworkPolicy. The worker Service includes unready
 endpoints, so `pifanctl_worker_fan_ready == 0` remains visible during failsafe.
 Both reused-agent and managed-agent installations get a worker ServiceMonitor.
-Migrate legacy controller alerts/dashboard queries to worker duty/readiness
-metrics explicitly; preserve temperature alerts and monitor scrape failures.
-Scope absent-series alerts to the intended installation or fan inventory.
+Legacy controller alerts and dashboard queries read metrics that v1 does not
+export. Enable the chart's `monitoring.prometheusRule` and
+`monitoring.grafanaDashboard` instead, confirm that they receive data, then remove
+the legacy ones. See [Monitoring](../../charts/pifanctl-operator/README.md#monitoring).
 
 ## 06: retire and migrate
 

@@ -200,6 +200,7 @@ jobs:
           helm lint charts/pifanctl-operator
           helm lint charts/pifanctl-operator --set agent.mode=reuse
           helm lint charts/pifanctl-operator -f tests/fixtures/operator-extra-resources.yaml
+          helm lint charts/pifanctl-operator -f tests/fixtures/operator-monitoring-values.yaml
           helm lint design/v1/helm -f design/v1/examples/helm-values.yaml
           helm lint charts/pifanctl
           for values in charts/pifanctl/ci/*.yaml; do
@@ -210,6 +211,10 @@ jobs:
           helm template ci charts/pifanctl-operator -n pifanctl \
             | docker run -i --rm ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary \
                 -kubernetes-version 1.33.0 -schema-location default
+          helm template ci charts/pifanctl-operator -n pifanctl -f tests/fixtures/operator-monitoring-values.yaml \
+            | docker run -i --rm ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary \
+                -kubernetes-version 1.33.0 -schema-location default \
+                -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
           for values in charts/pifanctl/ci/*.yaml; do
             echo "::group::$values"
             helm template ci charts/pifanctl -n pifanctl -f "$values" \
@@ -228,3 +233,16 @@ jobs:
                   yaml.safe_dump({'groups': doc['spec']['groups']}, open('rules.yaml', 'w'))
           "
           docker run --rm -v "$PWD/rules.yaml:/rules.yaml" --entrypoint promtool prom/prometheus:v3.15.0 check rules /rules.yaml
+      - name: Test the operator alert rules with promtool
+        run: |
+          mkdir -p operator-rules
+          helm template ci charts/pifanctl-operator -n pifanctl -f tests/fixtures/operator-monitoring-values.yaml \
+            -s templates/prometheusrule.yaml \
+            | python3 -c "
+          import sys, yaml
+          rule = yaml.safe_load(sys.stdin)
+          yaml.safe_dump({'groups': rule['spec']['groups']}, open('operator-rules/rules.yaml', 'w'), allow_unicode=True)
+          "
+          cp tests/promtool/operator-rules-test.yaml operator-rules/
+          docker run --rm -v "$PWD/operator-rules:/rules:ro" -w /rules --entrypoint promtool \
+            prom/prometheus:v3.15.0 test rules operator-rules-test.yaml

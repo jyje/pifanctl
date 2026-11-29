@@ -47,6 +47,31 @@ serviceMonitor:
   enabled: false
   labels: {}
   interval: 10s
+monitoring:
+  # Alerts and a recording rule (Prometheus Operator). Requires serviceMonitor.enabled,
+  # because the alerts select the jobs of this installation.
+  prometheusRule:
+    enabled: false
+    # Labels the Prometheus selects on, for example {release: prometheus}.
+    labels: {}
+    warningTemperature: 75
+    criticalTemperature: 82
+    # How long a fan may stay not ready before an alert. Rollouts take seconds.
+    fanNotReadyFor: 2m
+  # Grafana dashboard.
+  #   configMap:        a ConfigMap picked up by the Grafana dashboard sidecar.
+  #   grafanaOperator:  a GrafanaDashboard custom resource.
+  grafanaDashboard:
+    enabled: false
+    mode: configMap
+    labels:
+      grafana_dashboard: "1"
+    folder: ""
+    # Namespace of the dashboard object. Defaults to the release namespace; set it
+    # when the Grafana sidecar or grafana-operator only watches another one.
+    namespace: ""
+    # grafanaOperator mode: which Grafana instances receive the dashboard.
+    instanceSelector: {}
 # -- Additional Kubernetes resources rendered with this release. Use this for
 # Fan and CoolingZone custom resources so GitOps owns runtime instances beside
 # the operator installation.

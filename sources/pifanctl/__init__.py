@@ -1,3 +1,3 @@
 """pifanctl: PWM fan control for Raspberry Pi, from a single board to a cluster."""
 
-__version__ = "1.5.2"
+__version__ = "1.6.0"

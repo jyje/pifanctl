@@ -1,0 +1,159 @@
+# Run by CI against the rules rendered for release "ci" in namespace "pifanctl":
+#   promtool test rules operator-rules-test.yaml   (next to rules.yaml)
+rule_files:
+  - rules.yaml
+evaluation_interval: 1m
+
+tests:
+  - name: a healthy rack raises nothing
+    interval: 1m
+    input_series:
+      - series: 'pifanctl_worker_fan_ready{job="ci-operator-worker",namespace="pifanctl",node="a",fan="f"}'
+        values: '1x90'
+      - series: 'pifanctl_worker_fan_duty_percent{job="ci-operator-worker",namespace="pifanctl",node="a",fan="f"}'
+        values: '35x90'
+      - series: 'pifanctl_worker_fan_rpm{job="ci-operator-worker",namespace="pifanctl",node="a",fan="f"}'
+        values: '800x90'
+      - series: 'pifanctl_worker_fan_tachometer_ready{job="ci-operator-worker",namespace="pifanctl",node="a",fan="f"}'
+        values: '1x90'
+      - series: 'pifanctl_node_temperature_max_celsius{job="ci-operator-agent",namespace="pifanctl",node="a"}'
+        values: '45x90'
+      - series: 'up{job="ci-operator-agent",namespace="pifanctl",pod="agent-a"}'
+        values: '1x90'
+    alert_rule_test:
+      - {eval_time: 80m, alertname: PifanctlNodeHot, exp_alerts: []}
+      - {eval_time: 80m, alertname: PifanctlNodeCritical, exp_alerts: []}
+      - {eval_time: 80m, alertname: PifanctlTemperatureMissing, exp_alerts: []}
+      - {eval_time: 80m, alertname: PifanctlAgentDown, exp_alerts: []}
+      - {eval_time: 80m, alertname: PifanctlFanNotReady, exp_alerts: []}
+      - {eval_time: 80m, alertname: PifanctlFanStalled, exp_alerts: []}
+      - {eval_time: 80m, alertname: PifanctlTachometerUnavailable, exp_alerts: []}
+      - {eval_time: 80m, alertname: PifanctlFanMissing, exp_alerts: []}
+      - {eval_time: 80m, alertname: PifanctlWorkerMissing, exp_alerts: []}
+
+  - name: a hot node
+    interval: 1m
+    input_series:
+      - series: 'pifanctl_node_temperature_max_celsius{job="ci-operator-agent",namespace="pifanctl",node="a",pod="old"}'
+        values: '85x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PifanctlNodeHot
+        exp_alerts:
+          - exp_labels: {severity: warning, node: a}
+            exp_annotations:
+              summary: "a has been above 75°C for 10 minutes"
+              description: 'a is at 85.0°C. Check the fan, airflow and workload placement.'
+      - eval_time: 5m
+        alertname: PifanctlNodeCritical
+        exp_alerts:
+          - exp_labels: {severity: critical, node: a}
+            exp_annotations:
+              summary: "a is above 82°C and close to throttling"
+              description: 'a is at 85.0°C.'
+
+  - name: a fan that stops regulating and stalls
+    interval: 1m
+    input_series:
+      - series: 'pifanctl_worker_fan_ready{job="ci-operator-worker",namespace="pifanctl",node="a",fan="f"}'
+        values: '0x20'
+      - series: 'pifanctl_worker_fan_duty_percent{job="ci-operator-worker",namespace="pifanctl",node="a",fan="f"}'
+        values: '100x20'
+      - series: 'pifanctl_worker_fan_rpm{job="ci-operator-worker",namespace="pifanctl",node="a",fan="f"}'
+        values: '0x20'
+      - series: 'pifanctl_worker_fan_tachometer_ready{job="ci-operator-worker",namespace="pifanctl",node="a",fan="f"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PifanctlFanNotReady
+        exp_alerts:
+          - exp_labels: {severity: critical, node: a, fan: f}
+            exp_annotations:
+              summary: "Fan f on a is not regulating"
+              description: "The worker cannot follow its curve and requests failsafe duty. Read the Fan status for the reason."
+      - eval_time: 10m
+        alertname: PifanctlFanStalled
+        exp_alerts:
+          - exp_labels: {severity: critical, node: a, fan: f}
+            exp_annotations:
+              summary: "Fan f on a is driven but not turning"
+              description: "PWM duty is requested and the tachometer counts no pulses. Check the fan, its power and the tachometer wiring."
+      # A zero reading is a stalled fan, not a missing tachometer.
+      - {eval_time: 15m, alertname: PifanctlTachometerUnavailable, exp_alerts: []}
+
+  - name: a fan stopped by its curve is not stalled, and an unreadable tachometer is reported
+    interval: 1m
+    input_series:
+      - series: 'pifanctl_worker_fan_duty_percent{job="ci-operator-worker",namespace="pifanctl",node="a",fan="idle"}'
+        values: '0x20'
+      - series: 'pifanctl_worker_fan_rpm{job="ci-operator-worker",namespace="pifanctl",node="a",fan="idle"}'
+        values: '0x20'
+      - series: 'pifanctl_worker_fan_tachometer_ready{job="ci-operator-worker",namespace="pifanctl",node="a",fan="idle"}'
+        values: '0x20'
+      - series: 'pifanctl_worker_fan_tachometer_ready{job="ci-operator-worker",namespace="pifanctl",node="b",fan="blind"}'
+        values: '0x20'
+    alert_rule_test:
+      - {eval_time: 15m, alertname: PifanctlFanStalled, exp_alerts: []}
+      - eval_time: 15m
+        alertname: PifanctlTachometerUnavailable
+        exp_alerts:
+          - exp_labels: {severity: warning, node: b, fan: blind}
+            exp_annotations:
+              summary: "Fan blind on b has no RPM reading"
+              description: "The configured tachometer cannot be read, so a stalled fan would go unnoticed."
+
+  - name: a replaced worker Pod is not a missing fan
+    interval: 1m
+    input_series:
+      - series: 'pifanctl_worker_fan_ready{job="ci-operator-worker",namespace="pifanctl",node="a",fan="f",pod="old"}'
+        values: '1x10 stale'
+      - series: 'pifanctl_worker_fan_ready{job="ci-operator-worker",namespace="pifanctl",node="a",fan="f",pod="new"}'
+        values: '_x11 1x30'
+    alert_rule_test:
+      - {eval_time: 30m, alertname: PifanctlFanMissing, exp_alerts: []}
+      - {eval_time: 30m, alertname: PifanctlWorkerMissing, exp_alerts: []}
+
+  - name: one fan disappears while another keeps reporting
+    interval: 1m
+    input_series:
+      - series: 'pifanctl_worker_fan_ready{job="ci-operator-worker",namespace="pifanctl",node="a",fan="gone"}'
+        values: '1x10 stale'
+      - series: 'pifanctl_worker_fan_ready{job="ci-operator-worker",namespace="pifanctl",node="b",fan="kept"}'
+        values: '1x90'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PifanctlFanMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, fan: gone}
+            exp_annotations:
+              summary: "Fan gone stopped reporting"
+              description: "This fan reported within the last hour and does not now. Ignore it if the Fan was removed on purpose; it resolves after an hour."
+      - {eval_time: 30m, alertname: PifanctlWorkerMissing, exp_alerts: []}
+
+  - name: nothing reports at all
+    interval: 1m
+    input_series:
+      - series: 'up{job="ci-operator-agent",namespace="pifanctl",pod="agent-a"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PifanctlWorkerMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, job: ci-operator-worker, namespace: pifanctl}
+            exp_annotations:
+              summary: "No pifanctl worker reports a fan"
+              description: "Either no worker runs, or its metrics are not scraped. Fans may be unmanaged."
+      - eval_time: 20m
+        alertname: PifanctlTemperatureMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, job: ci-operator-agent, namespace: pifanctl}
+            exp_annotations:
+              summary: "No pifanctl agent reports a node temperature"
+              description: "Either no agent runs, or its metrics are not scraped. Fans that follow Prometheus cannot see the rack."
+      - eval_time: 20m
+        alertname: PifanctlAgentDown
+        exp_alerts:
+          - exp_labels: {severity: warning, job: ci-operator-agent, namespace: pifanctl, pod: agent-a}
+            exp_annotations:
+              summary: "pifanctl agent agent-a is not being scraped"
+              description: "The temperature of that node is missing, so a zone that includes it asks for failsafe duty."

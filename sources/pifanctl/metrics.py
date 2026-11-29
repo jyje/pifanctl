@@ -51,6 +51,8 @@ class AgentMetrics:
             ["node"],
             registry=self.registry,
         )
+        # Export 0 before the first failure, so a healthy node is not "No data".
+        self.read_errors.labels(node=node)
         self.info = Gauge(
             "pifanctl_agent_info",
             "Agent build information",
