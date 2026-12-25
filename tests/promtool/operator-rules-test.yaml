@@ -100,7 +100,7 @@ tests:
           - exp_labels: {severity: warning, node: b, fan: blind}
             exp_annotations:
               summary: "Fan blind on b has no RPM reading"
-              description: "The configured tachometer cannot be read, so a stalled fan would go unnoticed."
+              description: "The configured tachometer cannot be read or counts more pulses than the fan can produce, so a stalled fan would go unnoticed."
 
   - name: a replaced worker Pod is not a missing fan
     interval: 1m

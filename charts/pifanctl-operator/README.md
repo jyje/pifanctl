@@ -159,7 +159,7 @@ monitoring:
 | --- | --- |
 | `PifanctlFanNotReady` | A fan stays not ready for `fanNotReadyFor` (default 2m) |
 | `PifanctlFanStalled` | Duty is requested and the tachometer reads 0 RPM for 5m |
-| `PifanctlTachometerUnavailable` | A configured tachometer gives no reading for 10m |
+| `PifanctlTachometerUnavailable` | A configured tachometer gives no reading, or only readings above `maxRpm`, for 10m |
 | `PifanctlFanMissing` | A fan seen within the last hour stops reporting for 5m |
 | `PifanctlWorkerMissing` | No worker reports any fan for 5m |
 | `PifanctlNodeHot`, `PifanctlNodeCritical` | A node is above `warningTemperature` or `criticalTemperature` |

@@ -83,6 +83,7 @@ monitoring:
 #       pin: 23                    # BCM GPIO23, physical header pin 16
 #       pull: up                   # Internal 3.3 V bias: off (default), up, down
 #     pulsesPerRevolution: 2       # Assumption: user MUST verify for each fan model
+#     maxRpm: 2500                 # Optional: reject readings above what the fan can reach
 #     sampleSeconds: 5             # Rolling observation window, 1-60 seconds
 #   pwm:                          # Optional independent digital timing probe
 #     gpio:

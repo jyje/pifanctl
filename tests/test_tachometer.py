@@ -35,6 +35,8 @@ def test_optional_feedback_defaults_and_old_values():
     {'tachometer': {'gpio': {'pin': 23, 'pull': '5v'}}},
     {'tachometer': {'gpio': {'pin': 23}, 'pulsesPerRevolution': 0}},
     {'tachometer': {'gpio': {'pin': 23}, 'sampleSeconds': 0}},
+    {'tachometer': {'gpio': {'pin': 23}, 'maxRpm': 99}},
+    {'tachometer': {'gpio': {'pin': 23}, 'maxRpm': 60001}},
     {'tachometer': {}}, {},
 ])
 def test_feedback_validation(change):
@@ -70,6 +72,59 @@ def test_window_rpm_zero_warmup_and_stale():
     assert w.snapshot()['reason'] == 'CollectorStale' and 'rpm' not in w.snapshot()
     clock[0] = 11; w.update()
     assert w.snapshot()['rpm'] == 0 and w.snapshot()['reason'] == 'NoPulses'
+
+
+def limited(limit=2500):
+    fb = feedback(); fb['tachometer']['maxRpm'] = limit
+    return fb
+
+
+def test_impossible_speed_is_rejected_and_recovers():
+    clock = [0.0]
+    w = t.PulseWindow(limited()['tachometer'], lambda: clock[0])
+    clock[0] = 4; w.update([(i / 200, i) for i in range(1, 801)])
+    assert w.snapshot()['reason'] == 'WarmingUp'
+    clock[0] = 5; w.update()
+    state = w.snapshot()
+    assert not state['ready'] and state['reason'] == 'ImplausibleSpeed' and state['pulseCount'] == 800
+    assert 'rpm' not in state and 'observedTime' not in state
+    clock[0] = 10; w.update([(5 + i / 50, 800 + i) for i in range(1, 251)])
+    assert w.snapshot()['ready'] and w.snapshot()['rpm'] == 1500
+    clock[0] = 16; w.update()
+    assert w.snapshot()['reason'] == 'NoPulses' and w.snapshot()['rpm'] == 0
+
+
+@pytest.mark.parametrize('limit,reason', [(3000, ''), (2999, 'ImplausibleSpeed')])
+def test_speed_limit_is_inclusive(limit, reason):
+    clock = [0.0]
+    w = t.PulseWindow(limited(limit)['tachometer'], lambda: clock[0])
+    clock[0] = 5; w.update([(i / 100, i) for i in range(1, 501)])
+    assert w.snapshot()['reason'] == reason
+
+
+def test_speed_limit_reaches_the_worker_and_removes_the_metric(monkeypatch):
+    class Noisy(Sensor):
+        noisy = False
+        def snapshot(self):
+            if self.noisy:
+                return {'ready': False, 'reason': 'ImplausibleSpeed', 'sampleSeconds': 5, 'pulseCount': 1800}
+            return super().snapshot()
+    configs = []
+    x = Worker('pi-a', mock=True, tachometer_factory=lambda config: configs.append(config) or Noisy(config))
+    monkeypatch.setattr(x.local, 'read', lambda: 55)
+    x.apply(desired(limited()))
+    assert configs[0]['maxRpm'] == 2500
+    x.cycle(now=100)
+    assert b'pifanctl_worker_fan_rpm{' in generate_latest(x.registry)
+    x.tachometers['fan-a'].noisy = True
+    state = x.cycle(now=105)['fans']['fan-a']
+    # The duty steps down as usual; a rejected reading does not cause failsafe.
+    assert state['ready'] and state['dutyPercent'] == 90
+    assert state['feedback']['tachometer']['reason'] == 'ImplausibleSpeed'
+    metrics = generate_latest(x.registry)
+    assert b'pifanctl_worker_fan_rpm{' not in metrics
+    assert b'pifanctl_worker_fan_tachometer_ready{fan="fan-a",node="pi-a"} 0.0' in metrics
+    x.close()
 
 
 @pytest.mark.parametrize('events,reason', [([(1, 2)], 'EventSequenceGap'), ([(float('nan'), 1)], 'InvalidEventClock'), ([(10, 1)], 'InvalidEventClock'), ([(-1, 1)], 'InvalidEventClock'), ([(0.9, 1), (0.8, 2)], 'InvalidEventClock')])

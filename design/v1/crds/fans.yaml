@@ -196,6 +196,10 @@ spec:
                         minimum: 1
                         maximum: 16
                         default: 2
+                      maxRpm:
+                        type: integer
+                        minimum: 100
+                        maximum: 60000
                       sampleSeconds:
                         type: integer
                         minimum: 1
@@ -553,6 +557,10 @@ spec:
                         minimum: 1
                         maximum: 16
                         default: 2
+                      maxRpm:
+                        type: integer
+                        minimum: 100
+                        maximum: 60000
                       sampleSeconds:
                         type: integer
                         minimum: 1
