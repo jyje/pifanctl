@@ -194,6 +194,7 @@ def test_lease_loss_during_plan_write_does_not_send_heartbeat(setup):
                 raise APIError(409, 'Conflict')
         return original(method, path, body, **kwargs)
     kube.request = request
+    operator.lease.RENEW_AFTER = 0  # every check is due
     assert operator.reconcile(100) is False
     assert not kube.items(operator.core + '/configmaps')
 
@@ -292,6 +293,7 @@ def test_write_guard_rechecks_lease_before_mutation(setup, action):
             raise APIError(409, 'Conflict')
         return original(method, path, body, **kwargs)
     kube.request = request
+    operator.lease.renewed -= operator.lease.RENEW_AFTER
     before = len(kube.calls)
     with pytest.raises(TopologyError, match='LeadershipLost'):
         if action == 'patch': operator.patch(resource('Fan', 'fan-a'), {'status': {}})
