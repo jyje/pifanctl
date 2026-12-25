@@ -15,6 +15,7 @@ import pathlib
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
@@ -30,9 +31,9 @@ IMAGE = 'ghcr.io/jyje/pifanctl:v0.0.0-admission'
 NODE = 'admission-missing-node'
 
 
-def generated():
+def generated(owner_uid='00000000-0000-0000-0000-000000000001'):
     worker = worker_name(NODE)
-    owner = {'apiVersion': 'v1', 'kind': 'ConfigMap', 'name': 'owner', 'uid': '00000000-0000-0000-0000-000000000001'}
+    owner = {'apiVersion': 'v1', 'kind': 'Namespace', 'name': WORKER_NS, 'uid': owner_uid}
     return worker_deployment(WORKER_NS, 'check', NODE, '00000000-0000-0000-0000-000000000002', NODE,
                              worker + '-plan', IMAGE, owner, OPERATOR_NS)
 
@@ -206,7 +207,10 @@ def verify(cluster):
         print(('ok    ' if good else 'FAIL  ') + label)
         if not good: failures.append(f'{label}: {result.stderr.strip() or "admitted"}')
 
-    check('generated worker, create', cluster.create(generated(), dry_run=False))
+    # Garbage collection removes an object whose owner does not exist, so the stored worker
+    # needs a real cluster-scoped one. The Fan CRD is not installed here.
+    uid = cluster.run('get', 'namespace', WORKER_NS, '-o', 'jsonpath={.metadata.uid}').stdout
+    check('generated worker, create', cluster.create(generated(uid), dry_run=False))
     check('generated worker, update', cluster.update(generated()))
     restarted = generated()
     restarted['spec']['template']['metadata']['annotations'] = {'kubectl.kubernetes.io/restartedAt': 'now'}
@@ -215,10 +219,11 @@ def verify(cluster):
             json.dumps(restarted['spec']).replace(worker_name(NODE), worker_name('second')))}))
     renamed = generated(); renamed['metadata']['name'] = 'other'
     check('other name, create', cluster.create(renamed), 'generated worker name')
-    for label, (item, message) in cases.items():
-        fresh = copy.deepcopy(item)
-        check(label + ', create', cluster.create(fresh), message)
-        check(label + ', update', cluster.update(item), message)
+    with ThreadPoolExecutor(4) as pool:
+        results = pool.map(lambda case: (cluster.create(case[0]), cluster.update(case[0])), cases.values())
+        for (label, (_, message)), (created, updated) in zip(cases.items(), results):
+            check(label + ', create', created, message)
+            check(label + ', update', updated, message)
     # Only the operator is limited: the same object is fine for the cluster administrator.
     admin = copy.deepcopy(probe); admin['metadata']['name'] = 'admin'
     check('foreign image as administrator', cluster.run('create', '--dry-run=server', '-f', '-',
