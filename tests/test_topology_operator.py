@@ -71,6 +71,52 @@ def test_lease():
     assert b.acquire(140)
 
 
+def lease_writes(k): return [c for c in k.calls if '/leases' in c[1]]
+
+
+def test_recent_renewal_is_not_repeated():
+    k = FakeAPI(); a = Lease(k, 'ns', 'operator', 'a')
+    assert a.acquire(100) and a.acquire(102) and a.acquire(104.9)
+    assert len(lease_writes(k)) == 1
+    assert a.acquire(105)
+    assert len(lease_writes(k)) == 2
+    assert a.acquire(109) and len(lease_writes(k)) == 2
+
+
+def test_clock_going_backwards_renews():
+    k = FakeAPI(); a = Lease(k, 'ns', 'operator', 'a')
+    assert a.acquire(100) and a.acquire(90)
+    assert len(lease_writes(k)) == 2
+
+
+def test_failed_renewal_is_lost_leadership_until_the_api_confirms_again():
+    k = FakeAPI(); a = Lease(k, 'ns', 'operator', 'a'); assert a.acquire(100)
+    original = k.request
+    def fail(*args, **kwargs): raise APIError(409, 'Conflict')
+    k.request = fail
+    assert not a.acquire(106)
+    assert not a.acquire(107)
+    k.request = original
+    assert a.acquire(108)
+
+
+def test_threshold_leaves_a_margin_before_another_holder_can_take_over():
+    k = FakeAPI(); a = Lease(k, 'ns', 'operator', 'a'); b = Lease(k, 'ns', 'operator', 'b')
+    assert a.acquire(100)
+    last_unchecked = 100 + Lease.RENEW_AFTER - 0.1
+    assert a.acquire(last_unchecked)
+    assert not b.acquire(last_unchecked)
+    assert not b.acquire(100 + Lease.DURATION)
+    assert Lease.DURATION - Lease.RENEW_AFTER >= 20
+
+
+def test_one_pass_renews_the_lease_once(setup):
+    k, o = setup; now = time.time()
+    assert o.reconcile(now)
+    assert len(lease_writes(k)) == 1
+    assert o.reconcile(now + 1) and len(lease_writes(k)) == 1
+
+
 def test_operator_command_builds_crd_only_operator(monkeypatch):
     import pifanctl.topology.cli as topology_cli
     import pifanctl.topology.operator as operator_module
@@ -136,6 +182,7 @@ def test_configmap_mode(setup):
 def test_leader_loss_invalid_input_and_missing_node(setup):
     k, o = setup; o.reconcile(); count = len(k.calls)
     other = Lease(k, o.namespace, o.id, 'other'); assert other.acquire(time.time() + 100)
+    o.lease.renewed -= Lease.RENEW_AFTER  # the next check has to ask the API again
     assert not o.reconcile(); assert len(k.calls) == count + 1
     k.objects.pop(other.path + '/' + other.name)
     k.objects[resource('Fan', 'fan-a')]['spec']['hardware'] = {}

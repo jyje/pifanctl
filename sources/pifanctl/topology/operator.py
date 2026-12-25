@@ -59,24 +59,39 @@ def seconds(value):
 
 
 class Lease:
+    DURATION = 30
+    # Checks within this many seconds of the last successful renewal send no request.
+    # Another holder may take over only DURATION seconds after that renewal, so a
+    # write that relies on it still has 25 seconds of margin.
+    RENEW_AFTER = 5
+
     def __init__(self, kube, namespace, lease_name, holder=None):
         self.kube, self.holder = kube, holder or str(uuid.uuid4())
+        self.renewed = None
         self.path = f'/apis/coordination.k8s.io/v1/namespaces/{name(namespace)}/leases'
         self.name = lease_name
 
     def acquire(self, now=None):
         now = time.time() if now is None else now
+        if self.renewed is not None and 0 <= now - self.renewed < self.RENEW_AFTER: return True
+        # Any failure below leaves the renewal unset, so the next check asks the API again.
+        self.renewed = None
+        if not self._renew(now): return False
+        self.renewed = now
+        return True
+
+    def _renew(self, now):
         path = self.path + '/' + name(self.name)
         old = self.kube.optional(path)
         if old:
             spec = old.get('spec', {})
             if spec.get('holderIdentity') != self.holder:
-                try: expired = now - seconds(spec.get('renewTime', spec.get('acquireTime', ''))) > spec.get('leaseDurationSeconds', 30)
+                try: expired = now - seconds(spec.get('renewTime', spec.get('acquireTime', ''))) > spec.get('leaseDurationSeconds', self.DURATION)
                 except (ValueError, TypeError): expired = False
                 if not expired: return False
         body = {'apiVersion': 'coordination.k8s.io/v1', 'kind': 'Lease',
                 'metadata': {'name': self.name}, 'spec': {'holderIdentity': self.holder,
-                'leaseDurationSeconds': 30, 'renewTime': timestamp(now)}}
+                'leaseDurationSeconds': self.DURATION, 'renewTime': timestamp(now)}}
         if old: body['metadata']['resourceVersion'] = old['metadata']['resourceVersion']
         try:
             result = self.kube.request('PUT' if old else 'POST', path if old else self.path, body)
