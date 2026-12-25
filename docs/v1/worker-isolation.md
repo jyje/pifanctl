@@ -38,12 +38,30 @@ A second correction came from testing: the temperature agents are unprivileged b
 
 Use a `ValidatingAdmissionPolicy` (GA in Kubernetes 1.30, the declared minimum) bound to the worker namespace and matched on the operator ServiceAccount. It rejects any Deployment from the operator that is not the known worker shape:
 
-- one container, image prefix `ghcr.io/jyje/pifanctl:v`, command starting with `python main.py worker run`
-- no `initContainers`, `hostNetwork`, `hostPID` or `hostIPC`
-- hostPath volumes only `/sys`, `/dev` and `/var/lock/pifanctl`, other volumes only ConfigMap
+- one container with the configured image and tag, and the full generated command
+- only the Pod and container fields the operator sets. Lifecycle hooks, `args`, `envFrom`, `serviceAccountName`, init containers, host namespaces and any field not listed are denied
+- the exact container security context, HTTP probes, `NODE_NAME` variable and status port
+- the worker's own plan ConfigMap and the `/sys`, `/dev` and `/var/lock/pifanctl` host paths, each mounted only at its generated path
+- affinity to the one Node named in the command
 - `automountServiceAccountToken: false`
 
-This turns "operator can create any privileged Pod" into "operator can create only a worker". Residual risk: a compromised operator can still start a worker with other flags or a different plan. The plan is validated by Node UID checks and hashes, but that is not a security boundary. Policy and binding are cluster-scoped, so the chart installer needs permission to create them. This should be opt-in at first.
+The first version (1.5.0 to 1.6.2) checked only some of these. In particular it accepted any ConfigMap at any mount path, so a ConfigMap mounted over the application could have replaced the code of an allowed image (issue #113).
+
+### What the policy protects against
+
+It turns "the operator can create any privileged Pod" into "the operator can create only the generated worker".
+
+It does not protect against:
+
+- **A different plan.** The operator writes the plan ConfigMap, which the policy does not cover. A compromised operator can set any pin, curve or duty the worker accepts, including one that stops the fan. Node UID checks and hashes catch mistakes and are not a security boundary.
+- **Placement.** The operator may start a worker on any Node.
+- **Deletion.** The operator may delete workers, plans and other Deployments and ConfigMaps in the worker namespace.
+- **A flaw in the worker or its image.** The worker is privileged, so code execution inside it is root on the Node.
+- **Other identities.** Only the operator ServiceAccount is limited.
+
+The rules allow fields by name, so a future Kubernetes version that adds a new default to Pod templates would cause a denial. Running workers keep running, but the operator could not create or update one. CI checks the oldest supported and the current version with `scripts/verify_worker_admission.py`. Check a new Kubernetes minor version there before upgrading.
+
+ Policy and binding are cluster-scoped, so the chart installer needs permission to create them. This should be opt-in at first.
 
 ## Toleration scope
 

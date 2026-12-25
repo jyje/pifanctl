@@ -312,5 +312,15 @@ def test_admission_policy_is_opt_in_and_bound_to_the_operator():
     assert binding['spec']['validationActions'] == ['Deny']
     assert binding['spec']['matchResources']['namespaceSelector']['matchLabels'] == {'kubernetes.io/metadata.name': 'workers'}
     expressions = ' '.join(v['expression'] for v in policy['spec']['validations'])
-    for required in ('hostNetwork', 'hostPID', 'hostIPC', "'/var/lock/pifanctl'", 'startsWith("ghcr.io/jyje/pifanctl:")', "command[3] == 'run'"):
+    for required in ('hostNetwork', 'hostPID', 'hostIPC', "'/var/lock/pifanctl'"):
         assert required in expressions
+    assert 'startsWith' not in expressions
+
+
+def test_admission_policy_requires_the_image_the_operator_deploys():
+    objects = render('--set', 'workerAdmission.enabled=true,image.repository=registry.example/fan,image.tag=v9')
+    policy = next(o for o in objects if o['kind'] == 'ValidatingAdmissionPolicy')
+    operator = next(o for o in objects if o['kind'] == 'Deployment')
+    args = operator['spec']['template']['spec']['containers'][0]['args']
+    assert args[args.index('--image') + 1] == 'registry.example/fan:v9'
+    assert 'variables.container.image == "registry.example/fan:v9"' in [v['expression'] for v in policy['spec']['validations']]

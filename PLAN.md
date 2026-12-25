@@ -578,6 +578,7 @@ coverage badge metadata commit; it does not modify application or test code.
 - [x] Publish app v1.5.0 and operator chart 1.5.0 from `main` (releases `v1.5.0` and `operator-chart-v1.5.0`). The live rack still runs the 1.2.x image and was not changed.
 - [x] Decide to keep `privileged` on workers as an accepted risk (issue #90, maintainer decision 2026-10-17). Reasons, the measures that limit it and the conditions to revisit are in `docs/v1/worker-isolation.md`. No device plugin, CDI, DRA or hardware PWM route was built or tested.
 - [x] Migrate the live rack to a worker namespace and the admission policy (issue #91, completed 2026-11-28). The operator runs in a `restricted` namespace, workers and agents in a `privileged` one, and the policy admits the real worker. Fan duty and speed during the handover: Not measured.
+- [x] Admit only the exact generated worker in the admission policy (issue #113, 1.6.3). CI runs the generated worker and tampered copies against a real API server on Kubernetes 1.30 and 1.37. Live rack: Not verified yet.
 
 ### Dependency tooling and kubernetes client 37 (2026-10-16)
 

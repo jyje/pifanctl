@@ -18,10 +18,18 @@ spec:
   matchConditions:
     - name: created-by-this-operator
       expression: request.userInfo.username == {{ $operatorUser | quote }}
+  # The rules allow exactly what worker_deployment() in the operator generates, after API
+  # defaulting. Fields are allowed by name, so a field nobody thought of is denied too.
+  # Change both together: scripts/verify_worker_admission.py checks them in CI.
+  # dyn() lets CEL list the keys of a typed object. Map literals must not mix value types.
   variables:
     - name: pod
-      expression: object.spec.template.spec
+      expression: dyn(object.spec.template.spec)
+    - name: container
+      expression: dyn(object.spec.template.spec.containers[0])
   validations:
+    - expression: object.metadata.name.matches('^pifanctl-worker-[0-9a-f]{16}$')
+      message: a worker Deployment must have a generated worker name
     - expression: variables.pod.containers.size() == 1
       message: a worker Deployment must have exactly one container
     - expression: "!has(variables.pod.initContainers) || variables.pod.initContainers.size() == 0"
@@ -30,12 +38,68 @@ spec:
       message: a worker must not share the host network, PID or IPC namespace
     - expression: "has(variables.pod.automountServiceAccountToken) && !variables.pod.automountServiceAccountToken"
       message: a worker must not receive a ServiceAccount token
-    - expression: "!has(variables.pod.volumes) || variables.pod.volumes.all(v, has(v.configMap) || (has(v.hostPath) && v.hostPath.path in ['/sys', '/dev', '/var/lock/pifanctl']))"
-      message: a worker may mount only its ConfigMap and the /sys, /dev and /var/lock/pifanctl host paths
-    - expression: variables.pod.containers[0].image.startsWith({{ printf "%s:" .Values.image.repository | quote }})
-      message: a worker must use the configured pifanctl image repository
-    - expression: "variables.pod.containers[0].command.size() >= 4 && variables.pod.containers[0].command[0] == 'python' && variables.pod.containers[0].command[1] == 'main.py' && variables.pod.containers[0].command[2] == 'worker' && variables.pod.containers[0].command[3] == 'run'"
-      message: a worker must run the pifanctl worker command
+    - expression: >-
+        variables.pod.all(k, k in ['affinity', 'automountServiceAccountToken', 'containers', 'dnsPolicy',
+        'restartPolicy', 'schedulerName', 'securityContext', 'terminationGracePeriodSeconds', 'tolerations', 'volumes'])
+      message: a worker Pod must not set fields that the operator does not generate
+    - expression: "!has(variables.pod.securityContext) || variables.pod.securityContext.size() == 0"
+      message: a worker must not set a Pod security context
+    - expression: >-
+        variables.container.all(k, k in ['command', 'env', 'image', 'imagePullPolicy', 'livenessProbe', 'name', 'ports',
+        'readinessProbe', 'resources', 'securityContext', 'terminationMessagePath', 'terminationMessagePolicy', 'volumeMounts'])
+      message: a worker container must not set fields that the operator does not generate
+    - expression: variables.container.image == {{ include "pifanctl.operatorImage" . | quote }}
+      message: a worker must use the configured pifanctl image
+    - expression: >-
+        variables.container.command.size() == 14 && variables.container.command == ['python', 'main.py', 'worker', 'run',
+        '--node', string(variables.container.command[5]), '--uid', string(variables.container.command[7]),
+        '--plan-file', '/etc/pifanctl/plan.json', '--heartbeat-file', '/etc/pifanctl/heartbeat.json',
+        '--lock-dir', '/run/lock/pifanctl'] && string(variables.container.command[7]).matches('^[0-9a-f-]{36}$')
+      message: a worker must run the generated pifanctl worker command
+    - expression: >-
+        has(variables.pod.affinity) && variables.pod.affinity.all(k, k == 'nodeAffinity') &&
+        variables.pod.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms.size() == 1 &&
+        variables.pod.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms.all(t,
+        has(t.matchFields) && t.matchFields.size() == 1 && t.matchFields[0].key == 'metadata.name' &&
+        t.matchFields[0].operator == 'In' && t.matchFields[0].values == [string(variables.container.command[5])])
+      message: a worker must be pinned to the Node named in its command
+    - expression: >-
+        has(variables.container.env) && variables.container.env.size() == 1 && variables.container.env.all(e,
+        e.size() == 2 && e.name == 'NODE_NAME' && has(e.valueFrom) && e.valueFrom.size() == 1 &&
+        has(e.valueFrom.fieldRef) && e.valueFrom.fieldRef.fieldPath == 'spec.nodeName')
+      message: a worker must have only the NODE_NAME environment variable
+    - expression: >-
+        has(variables.container.ports) && variables.container.ports.size() == 1 && variables.container.ports.all(p,
+        p.all(k, k in ['name', 'containerPort', 'protocol']) && p.containerPort == 9103)
+      message: a worker may expose only its status port and no host port
+    - expression: >-
+        has(variables.container.livenessProbe) && has(variables.container.readinessProbe) &&
+        [variables.container.livenessProbe, variables.container.readinessProbe].all(p, p.all(k, k in ['httpGet',
+        'initialDelaySeconds', 'periodSeconds', 'timeoutSeconds', 'successThreshold', 'failureThreshold']) && has(p.httpGet)) &&
+        variables.container.livenessProbe.httpGet == {'path': '/healthz', 'port': 'status', 'scheme': 'HTTP'} &&
+        variables.container.readinessProbe.httpGet == {'path': '/readyz', 'port': 'status', 'scheme': 'HTTP'}
+      message: a worker must use only the generated HTTP probes
+    - expression: >-
+        has(variables.container.securityContext) && variables.container.securityContext.size() == 3 &&
+        variables.container.securityContext.all(k, k in ['privileged', 'readOnlyRootFilesystem', 'runAsUser']) &&
+        variables.container.securityContext.privileged == true && variables.container.securityContext.runAsUser == 0 &&
+        variables.container.securityContext.readOnlyRootFilesystem == true
+      message: a worker must use exactly the generated container security context
+    # Mount targets matter: a ConfigMap mounted over the application would run its content.
+    - expression: >-
+        has(variables.container.volumeMounts) && variables.container.volumeMounts.size() == 4 &&
+        variables.container.volumeMounts.all(m, m.all(k, k in ['name', 'mountPath', 'readOnly']) &&
+        (m.name + ':' + m.mountPath) in ['config:/etc/pifanctl', 'sys:/sys', 'dev:/dev', 'locks:/run/lock/pifanctl'] &&
+        (m.name != 'config' || (has(m.readOnly) && m.readOnly)))
+      message: a worker must mount its volumes only at the generated paths
+    - expression: >-
+        has(variables.pod.volumes) && variables.pod.volumes.size() == 4 && variables.pod.volumes.all(v, v.size() == 2 &&
+        ((v.name == 'config' && has(v.configMap) && v.configMap.all(k, k in ['name', 'defaultMode']) &&
+        v.configMap.name == object.metadata.name + '-plan') ||
+        (v.name == 'sys' && has(v.hostPath) && v.hostPath == {'path': '/sys', 'type': 'Directory'}) ||
+        (v.name == 'dev' && has(v.hostPath) && v.hostPath == {'path': '/dev', 'type': 'Directory'}) ||
+        (v.name == 'locks' && has(v.hostPath) && v.hostPath == {'path': '/var/lock/pifanctl', 'type': 'DirectoryOrCreate'})))
+      message: a worker may mount only its own plan ConfigMap and the /sys, /dev and /var/lock/pifanctl host paths
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
