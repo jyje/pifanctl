@@ -189,6 +189,29 @@ jobs:
           override_commit: ${{ steps.publish.outputs.commit_sha }}
           fail_ci_if_error: true
 
+  admission:
+    name: 🛡️ Worker admission (Kubernetes ${{ matrix.kubernetes }})
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The declared minimum and the version of the live rack.
+        kubernetes: ["1.30.0", "1.37.0"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: sources/requirements.*.txt
+      - uses: azure/setup-helm@v5
+      - name: Install dependencies
+        run: pip install -r sources/requirements.dev.txt
+      - name: Create a disposable cluster
+        run: kind create cluster --name admission --image "kindest/node:v${{ matrix.kubernetes }}" --wait 120s
+      - name: Admit the generated worker and deny every tampered copy
+        run: python scripts/verify_worker_admission.py --context kind-admission
+
   chart:
     name: ⎈ Chart
     runs-on: ubuntu-26.04
