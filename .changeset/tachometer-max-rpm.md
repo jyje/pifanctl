@@ -2,7 +2,7 @@
 "pifanctl": minor
 "pifanctl-operator": minor
 ---
-Feat(feedback): reject tachometer readings above an optional maxRpm
+Feature(feedback): reject tachometer readings above an optional maxRpm
 
 The tachometer counts every falling edge, so PWM noise on the input can show speeds the fan cannot
 reach. `Fan.spec.feedback.tachometer.maxRpm` sets the highest believable speed. Above it the

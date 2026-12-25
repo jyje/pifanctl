@@ -118,7 +118,8 @@ def test_speed_limit_reaches_the_worker_and_removes_the_metric(monkeypatch):
     assert b'pifanctl_worker_fan_rpm{' in generate_latest(x.registry)
     x.tachometers['fan-a'].noisy = True
     state = x.cycle(now=105)['fans']['fan-a']
-    assert state['ready'] and state['dutyPercent'] == 95
+    # The duty steps down as usual; a rejected reading does not cause failsafe.
+    assert state['ready'] and state['dutyPercent'] == 90
     assert state['feedback']['tachometer']['reason'] == 'ImplausibleSpeed'
     metrics = generate_latest(x.registry)
     assert b'pifanctl_worker_fan_rpm{' not in metrics
