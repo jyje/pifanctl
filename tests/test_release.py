@@ -193,6 +193,28 @@ def test_changing_the_application_requires_a_new_version():
     assert len(errors) == 1 and "__version__" in errors[0]
 
 
+def test_runtime_dependency_updates_without_a_version_are_reported_but_allowed():
+    changed = ["sources/requirements.common.txt", "sources/requirements.dev.txt"]
+    assert bump.unreleased_dependencies(changed, "1.0.0", "1.0.0") == ["sources/requirements.common.txt"]
+    assert bump.unreleased_dependencies(changed, "1.0.0", "1.0.1") == []
+    assert bump.check(changed, "1.0.0", "1.0.0", OLD_CHARTS, NEW_CHARTS) == []
+
+
+def test_main_warns_about_unreleased_dependencies(monkeypatch, capsys):
+    text = pathlib.Path(bump.APP_FILE).read_text()
+    charts = {str(path): path.read_text() for path in pathlib.Path("charts").glob("*/Chart.yaml")}
+
+    def git(*args):
+        if args[0] == "diff":
+            return "sources/requirements.common.txt\n"
+        path = args[1].split(":", 1)[1]
+        return text if path == bump.APP_FILE else charts[path]
+
+    monkeypatch.setattr(bump, "git", git)
+    assert bump.main("origin/main") == 0
+    assert "::warning file=sources/requirements.common.txt::" in capsys.readouterr().out
+
+
 def test_changing_the_cli_entry_point_counts_as_the_application():
     assert bump.check(["sources/main.py"], "0.2.0", "0.2.0", OLD_CHARTS, NEW_CHARTS)
 

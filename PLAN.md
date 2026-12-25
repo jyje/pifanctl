@@ -577,12 +577,12 @@ coverage badge metadata commit; it does not modify application or test code.
 - [x] Read-only inspection and an unprivileged open test on `raspi-40` (Pi 4 Model B Rev 1.5, kernel 6.12, cgroup v2): `/dev/gpiomem` and `/dev/gpiochip0` returned `EPERM` to an unprivileged Pod with the right group, `/dev/mem` returned `EACCES`. The live worker and Fan were not changed and stayed Ready. This shows `privileged` cannot be removed with Pod settings alone.
 - [x] Publish app v1.5.0 and operator chart 1.5.0 from `main` (releases `v1.5.0` and `operator-chart-v1.5.0`). The live rack still runs the 1.2.x image and was not changed.
 - [x] Decide to keep `privileged` on workers as an accepted risk (issue #90, maintainer decision 2026-10-17). Reasons, the measures that limit it and the conditions to revisit are in `docs/v1/worker-isolation.md`. No device plugin, CDI, DRA or hardware PWM route was built or tested.
-- [ ] Migrate the live rack to a worker namespace and the admission policy, and verify worker acknowledgement across namespaces, the NetworkPolicy ingress rule on Calico and Argo CD ordering (issue #91). Needs an approved window and a rollback plan.
+- [x] Migrate the live rack to a worker namespace and the admission policy (issue #91, completed 2026-11-28). The operator runs in a `restricted` namespace, workers and agents in a `privileged` one, and the policy admits the real worker. Fan duty and speed during the handover: Not measured.
 
 ### Dependency tooling and kubernetes client 37 (2026-10-16)
 
 - [x] Hand version updates to Renovate (PR #85 and #93) and remove `dependabot.yaml` (PR #96). Dependabot security updates stay on as a repository setting. Both Dependabot security alerts (setuptools, high and medium) are fixed.
 - [x] Move to the kubernetes Python client 37 (PR #97, app and chart 1.5.1). Dependabot's grouped PR #94 failed in CI because client 37 splits `ApiClient.call_api` into `param_serialize`, `call_api` and `response_deserialize`. Dependabot then closed #94 and opened #98 without that update. Verified by 649 local tests, including real-HTTPS and strict TLS tests. Not run against a live cluster.
 - [x] Publish app v1.5.1 and operator chart 1.5.1. The live rack still runs 1.2.2.
-- [ ] Check Renovate's first run (before 06:00 KST on Monday 2026-10-19): it should open its own `python` PR from the `requirements.*.txt` files. If it does, close Dependabot's #98. If it does not, merge #98 and fix the Renovate file patterns.
+- [x] Renovate opens its own `python` PRs from the `requirements.*.txt` files (#107 to #110 and #117). Dependabot's #98 was merged before the first run.
 - [x] Document the 1.2.x to 1.5.x upgrade order (CRDs first) in `docs/v1/runtime.md`. The live upgrade itself is tracked in issue #91.
