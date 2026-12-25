@@ -23,7 +23,7 @@ helm upgrade --install pifanctl charts/pifanctl-operator \
 | `operatorId` | Short, unique identity; another operator cannot adopt its CRs |
 | `replicas` | 1 by default; only the active Lease holder is Ready |
 | `agent.mode` | `managed` or `reuse`; reused agents must export read timestamps |
-| `image.tag` | Defaults to pinned `v1.1.0`; never `latest` |
+| `image.tag` | Empty uses `v<appVersion>`; never `latest` |
 | `extraResources` | Kubernetes resources submitted with the release; use `Fan` and `CoolingZone` CRs for the cooling topology |
 | `networkPolicy.monitoringNamespaceSelector` | Namespaces allowed to read worker metrics/status |
 | `workerNamespace` | Namespace for workers, plans, the worker Service and agents. It must exist and allow privileged Pods. Empty keeps them in the release namespace |
@@ -34,9 +34,8 @@ helm upgrade --install pifanctl charts/pifanctl-operator \
 | `monitoring.prometheusRule.enabled` | Create the v1 alerts and recording rule. Requires `serviceMonitor.enabled` |
 | `monitoring.grafanaDashboard.enabled` | Create the v1 dashboard as a ConfigMap or a `GrafanaDashboard` |
 
-The canonical default uses Python 3.14. For the documented legacy-CA path, select
-`image.tag: v1.1.0-py312` explicitly and retain TLS verification. The app version
-is still 1.1.0. See [runtime compatibility](../../docs/v1/runtime.md#runtime-compatibility-with-legacy-cluster-cas).
+Images run Python 3.14 with strict TLS verification. A cluster CA without the Key
+Usage extension has to be corrected first. See [runtime compatibility](../../docs/v1/runtime.md#runtime-compatibility-with-legacy-cluster-cas).
 
 Example values for a shared rack fan:
 
@@ -200,5 +199,5 @@ and the [tachometer guide](../../docs/v1/tachometer.md) for defaults, Pi 4 backe
 limits, metrics and explicit CRD upgrade/rollback steps.
 
 Chart `version` and `appVersion` follow the application version, starting with
-1.1.0. An empty `image.tag` uses `v1.1.0`; explicit image overrides remain valid.
-The proposed 1.1.0 artifacts must be published before deployment.
+1.1.0. An empty `image.tag` uses `v<appVersion>`; explicit image overrides remain valid.
+The matching image must be published before deployment.

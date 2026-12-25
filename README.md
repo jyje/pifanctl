@@ -52,7 +52,7 @@ kubectl --context lab wait --for=condition=Ready fan/rack-fan-01 --timeout=120s
 
 Python 3.14 is the only supported runtime. Future releases publish one runtime image. Existing `-py312` artifacts remain historical rollback references. Correct incompatible cluster CA certificates before deployment; follow the [CA maintenance procedure](docs/v1/cluster-ca.md).
 
-The operator chart version and default `appVersion` follow the application release. An explicit `image.tag` still overrides that default. Verify image availability before installation. Helm installs CRDs on first install; review and explicitly apply schema upgrades as described in the [runtime manual](docs/v1/runtime.md). Argo CD users keep the chart values and `extraResources` in their Application, as in [jyje/cluster](https://github.com/jyje/cluster/blob/main/clusters/r4spi/apps/pifanctl.yaml).
+The operator chart version and default `appVersion` follow the application release. An explicit `image.tag` still overrides that default. Verify image availability before installation. Helm installs CRDs on first install; review and explicitly apply schema upgrades as described in the [runtime manual](docs/v1/runtime.md). Argo CD users keep the chart values and `extraResources` in their Application, as in [jyje/cluster](https://github.com/jyje/cluster/blob/main/clusters/r4spi/apps/pifanctl-v1-staging.yaml).
 
 ### CLI and kubectl
 

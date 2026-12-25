@@ -50,7 +50,7 @@ kubectl --context lab get fans,coolingzones
 kubectl --context lab wait --for=condition=Ready fan/rack-fan-01 --timeout=120s
 ```
 
-1.1.0부터 operator 차트 버전과 `appVersion`은 앱 버전을 따릅니다. 명시적인 `image.tag`는 기본값을 덮어씁니다. 설치 전에 이미지 게시 여부를 확인하세요. Helm은 최초 설치 시 CRD를 설치하지만 스키마 업그레이드는 [런타임 매뉴얼](docs/v1/runtime-ko.md)에 따라 명시적으로 적용해야 합니다. Argo CD에서는 [jyje/cluster](https://github.com/jyje/cluster/blob/main/clusters/r4spi/apps/pifanctl.yaml)처럼 Application에 차트 values와 `extraResources`를 관리합니다.
+1.1.0부터 operator 차트 버전과 `appVersion`은 앱 버전을 따릅니다. 명시적인 `image.tag`는 기본값을 덮어씁니다. 설치 전에 이미지 게시 여부를 확인하세요. Helm은 최초 설치 시 CRD를 설치하지만 스키마 업그레이드는 [런타임 매뉴얼](docs/v1/runtime-ko.md)에 따라 명시적으로 적용해야 합니다. Argo CD에서는 [jyje/cluster](https://github.com/jyje/cluster/blob/main/clusters/r4spi/apps/pifanctl-v1-staging.yaml)처럼 Application에 차트 values와 `extraResources`를 관리합니다.
 
 ### CLI와 kubectl
 

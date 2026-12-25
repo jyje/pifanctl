@@ -7,6 +7,10 @@ The application is `sources/main.py` and `sources/pifanctl/`. The supported
 operator chart follows the application version, including appVersion. Historical
 charts retain separate version sources; chart `ci/` value sets are fixtures.
 Updating chart content requires its version to change.
+
+A runtime dependency change only prints a warning, so that dependency bots can
+merge. Release tags are published once per version, so the update ships with the
+next version bump and not before.
 """
 import re
 from pathlib import Path
@@ -19,6 +23,13 @@ CHARTS_DIR = Path("charts")
 
 def touches_application(path: str) -> bool:
     return path == "sources/main.py" or path.startswith("sources/pifanctl/")
+
+
+def unreleased_dependencies(changed: list[str], old_app: str | None, new_app: str | None) -> list[str]:
+    """Runtime requirement files that change without a new version."""
+    if old_app != new_app:
+        return []
+    return [path for path in changed if re.fullmatch(r"sources/requirements\.(?!dev\.)[a-z]+\.txt", path)]
 
 
 def changed_chart_files(changed: list[str]) -> list[Path]:
@@ -81,6 +92,9 @@ def main(base: str) -> int:
             old_charts[path] = None
         new_charts[path] = chart_version(file.read_text())
 
+    for path in unreleased_dependencies(changed, old_app, new_app):
+        print(f"::warning file={path}::Runtime dependencies changed but the version is still {new_app}. "
+              f"The published v{new_app} image keeps the old ones until the next version bump.")
     errors = check(changed, old_app, new_app, old_charts, new_charts)
     operator = Path('charts/pifanctl-operator/Chart.yaml')
     if operator.exists():
