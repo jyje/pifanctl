@@ -167,7 +167,7 @@ class Cluster:
 
     def create(self, item, dry_run=True):
         flags = ['--dry-run=server'] if dry_run else []
-        return self.run('create', *flags, '--as', OPERATOR, '-f', '-', body=yaml.safe_dump(item), check=False)
+        return self.run('create', *flags, '--as', OPERATOR, '-f', '-', body=json.dumps(item), check=False)
 
     def update(self, item):
         return self.run('patch', 'deployment', item['metadata']['name'], '-n', WORKER_NS, '--as', OPERATOR,
@@ -227,7 +227,7 @@ def verify(cluster):
     # Only the operator is limited: the same object is fine for the cluster administrator.
     admin = copy.deepcopy(probe); admin['metadata']['name'] = 'admin'
     check('foreign image as administrator', cluster.run('create', '--dry-run=server', '-f', '-',
-                                                        body=yaml.safe_dump(admin), check=False))
+                                                        body=json.dumps(admin), check=False))
     warnings = json.loads(cluster.run('get', 'validatingadmissionpolicy', '-o', 'json').stdout)['items']
     for policy in warnings:
         for warning in policy.get('status', {}).get('typeChecking', {}).get('expressionWarnings', []):
