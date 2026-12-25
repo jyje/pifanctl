@@ -94,7 +94,7 @@ spec:
             severity: warning
           annotations:
             summary: "Fan {{ "{{ $labels.fan }}" }} on {{ "{{ $labels.node }}" }} has no RPM reading"
-            description: "The configured tachometer cannot be read, so a stalled fan would go unnoticed."
+            description: "The configured tachometer cannot be read or counts more pulses than the fan can produce, so a stalled fan would go unnoticed."
         - alert: PifanctlFanMissing
           expr: |-
             max by (fan) (present_over_time(pifanctl_worker_fan_ready{ {{- $worker -}} }[1h]))

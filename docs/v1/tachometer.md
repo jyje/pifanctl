@@ -40,6 +40,7 @@ extraResources:
 | `gpio.pin` | Required when enabled | BCM 0-27; different from the PWM pin |
 | `gpio.pull` | `off` | `off`, `up`, or `down`; requested input bias |
 | `pulsesPerRevolution` | `2` | Integer 1-16, match the fan specification |
+| `maxRpm` | Unset, no limit | Integer 100-60000; readings above it are rejected (1.7.0) |
 | `sampleSeconds` | `5` | Integer 1-60, rolling RPM window |
 
 The initial real backend supports Raspberry Pi 4 with `hardware.rpigpio` and
@@ -90,6 +91,7 @@ more frequent observations.
 | Empty reason, `ready: true` | Full window with valid pulse observations |
 | `WarmingUp` | Full observation window not yet collected; RPM omitted |
 | `NoPulses` | Complete window with zero observed edges; RPM zero, feedback not ready |
+| `ImplausibleSpeed` | More pulses than `maxRpm` allows; RPM omitted, `pulseCount` kept (1.7.0) |
 | `CollectorStale` | Reader progress older than two seconds; RPM omitted |
 | `EventSequenceGap` | Lost kernel events; restart/reconfigure reader before trusting RPM |
 | `InvalidEventClock` | Invalid or reversed event timestamps; RPM omitted |
@@ -97,6 +99,27 @@ more frequent observations.
 | `CollectorError` | Read or snapshot failed; RPM omitted |
 | `Unavailable` | Input initialization failed; RPM omitted |
 | `MockInput` | Hardware-free execution; RPM omitted |
+
+### Reject impossible speeds
+
+The reader counts every falling edge. If the PWM signal leaks into the tachometer
+input, the count rises with the duty and no longer describes the fan. One rack
+showed up to about 11500 RPM on a fan that measured 1826 RPM at full duty
+(issue #122).
+
+Set `maxRpm` a little above the highest speed the fan can reach, for example 2500
+for a 2000 RPM fan. Higher readings are then reported as `ImplausibleSpeed`: the
+tachometer is not ready, the RPM metric disappears, and the chart's
+`PifanctlTachometerUnavailable` alert fires if it lasts ten minutes. Thermal
+control does not change.
+
+This does not repair the signal. Extra pulses that stay below the limit are still
+counted, and a stopped fan can still show a plausible speed. Check the wiring and
+the pull-up first.
+
+The field needs the 1.7.0 CRDs, worker and operator. Apply the CRDs first. Before a
+rollback to an older version, remove `maxRpm` and wait for the worker to take the
+new plan.
 
 Zero pulses can mean a stopped fan, missing wiring, unsuitable bias or another
 signal problem. It does not by itself prove the fan stopped. This release is

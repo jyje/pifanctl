@@ -17,6 +17,7 @@ class PulseWindow:
         self.started = self.progress = clock()
         self.seconds = config['sampleSeconds']
         self.pulses = config['pulsesPerRevolution']
+        self.max_rpm = config.get('maxRpm')
         self.edges = deque()
         self.sequence = 0
         self.error = ''
@@ -48,12 +49,17 @@ class PulseWindow:
             if not reason and elapsed < self.seconds:
                 reason = 'WarmingUp'
             count = sum(now - self.seconds < edge <= now for edge in self.edges)
+            rpm = count * 60 / (self.pulses * self.seconds)
             if not reason and not count:
                 reason = 'NoPulses'
+            # More pulses than the fan can produce, such as PWM edges coupled into
+            # the input. The real speed is unknown, so publish none.
+            if not reason and self.max_rpm is not None and rpm > self.max_rpm:
+                reason = 'ImplausibleSpeed'
             result = {'ready': not bool(reason), 'reason': reason,
                       'sampleSeconds': elapsed, 'pulseCount': count}
             if reason in ('', 'NoPulses'):
-                result['rpm'] = count * 60 / (self.pulses * self.seconds)
+                result['rpm'] = rpm
                 result['observedTime'] = time.time() - max(0, now - self.progress)
             return result
 
