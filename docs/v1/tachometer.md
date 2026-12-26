@@ -80,8 +80,10 @@ kubectl pifanctl fan describe rack-fan-01
 
 `status.feedback.tachometer` exposes `ready`, `reason`, `sampleSeconds` and
 `pulseCount`. A complete valid window additionally exposes `rpm` and `observedAt`.
-The worker counts falling edges using kernel monotonic timestamps:
+The worker counts changes from high to low using kernel monotonic timestamps:
 `RPM = pulseCount * 60 / (pulsesPerRevolution * sampleSeconds)`.
+Since 1.7.1 it also checks the level behind each edge, see
+[Short spikes on the input](#short-spikes-on-the-input).
 Observation time is wall-clock time associated with collector progress. Operator
 status updates use the existing 30-second rate limit; scrape worker metrics for
 more frequent observations.
@@ -100,12 +102,31 @@ more frequent observations.
 | `Unavailable` | Input initialization failed; RPM omitted |
 | `MockInput` | Hardware-free execution; RPM omitted |
 
+### Short spikes on the input
+
+PWM switching can put very short spikes on the tachometer input. Up to 1.7.0 the
+reader asked the kernel for falling edges only and counted every one, so each
+spike became a pulse. One rack showed up to about 11500 RPM on a fan that measured
+1826 RPM at full duty (issue #122).
+
+On that rack, at 46% duty, the worker reported 1446 RPM. Reading the pin level
+directly every 1.7 microseconds showed a clean signal at about 33 Hz, which is
+990 RPM, and no spike at all. The extra edges were shorter than the reads.
+
+Since 1.7.1 the reader asks for both edges. The kernel then reads the level just
+after each interrupt and names the event after it. A short spike is over by then,
+so its event repeats the level that was already known, and the reader ignores it.
+Only a real change from high to low is a pulse. This also means that spikes alone
+no longer make a stopped fan look like a turning one.
+
+The filter cannot remove a disturbance that lasts longer than the interrupt
+delay, typically some microseconds. The debounce period of the kernel is not used.
+Its timer restarts on every edge and has a 4 ms step on a 250 Hz kernel, so
+regular PWM spikes could hold it back for good.
+
 ### Reject impossible speeds
 
-The reader counts every falling edge. If the PWM signal leaks into the tachometer
-input, the count rises with the duty and no longer describes the fan. One rack
-showed up to about 11500 RPM on a fan that measured 1826 RPM at full duty
-(issue #122).
+`maxRpm` is a second guard for noise that the filter does not remove.
 
 Set `maxRpm` a little above the highest speed the fan can reach, for example 2500
 for a 2000 RPM fan. Higher readings are then reported as `ImplausibleSpeed`: the

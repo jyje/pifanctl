@@ -60,12 +60,25 @@ def test_input_output_and_input_input_conflicts(second):
     assert not x.drivers and not x.tachometers
 
 
+def pulses(times, sequence=0):
+    """Clean tachometer pulses: a rising edge 1 ms before each falling edge."""
+    events = []
+    for falling in times:
+        events += [(falling - 0.001, sequence + 1, 1), (falling, sequence + 2, 2)]
+        sequence += 2
+    return events
+
+
+def numbered(edges):
+    return [(stamp, i, edge) for i, (stamp, edge) in enumerate(sorted(edges), 1)]
+
+
 def test_window_rpm_zero_warmup_and_stale():
     clock = [0.0]
     w = t.PulseWindow(feedback()['tachometer'], lambda: clock[0])
     assert w.snapshot()['reason'] == 'WarmingUp'
     clock[0] = 5
-    w.update([(i / 100, i) for i in range(1, 501)])
+    w.update(pulses(i / 100 for i in range(1, 501)))
     assert w.snapshot()['rpm'] == 3000
     assert w.snapshot()['pulseCount'] == 500
     clock[0] = 8
@@ -82,13 +95,13 @@ def limited(limit=2500):
 def test_impossible_speed_is_rejected_and_recovers():
     clock = [0.0]
     w = t.PulseWindow(limited()['tachometer'], lambda: clock[0])
-    clock[0] = 4; w.update([(i / 200, i) for i in range(1, 801)])
+    clock[0] = 4; w.update(pulses(i / 200 for i in range(1, 801)))
     assert w.snapshot()['reason'] == 'WarmingUp'
     clock[0] = 5; w.update()
     state = w.snapshot()
     assert not state['ready'] and state['reason'] == 'ImplausibleSpeed' and state['pulseCount'] == 800
     assert 'rpm' not in state and 'observedTime' not in state
-    clock[0] = 10; w.update([(5 + i / 50, 800 + i) for i in range(1, 251)])
+    clock[0] = 10; w.update(pulses((5 + i / 50 for i in range(1, 251)), 1600))
     assert w.snapshot()['ready'] and w.snapshot()['rpm'] == 1500
     clock[0] = 16; w.update()
     assert w.snapshot()['reason'] == 'NoPulses' and w.snapshot()['rpm'] == 0
@@ -98,7 +111,7 @@ def test_impossible_speed_is_rejected_and_recovers():
 def test_speed_limit_is_inclusive(limit, reason):
     clock = [0.0]
     w = t.PulseWindow(limited(limit)['tachometer'], lambda: clock[0])
-    clock[0] = 5; w.update([(i / 100, i) for i in range(1, 501)])
+    clock[0] = 5; w.update(pulses(i / 100 for i in range(1, 501)))
     assert w.snapshot()['reason'] == reason
 
 
@@ -127,7 +140,32 @@ def test_speed_limit_reaches_the_worker_and_removes_the_metric(monkeypatch):
     x.close()
 
 
-@pytest.mark.parametrize('events,reason', [([(1, 2)], 'EventSequenceGap'), ([(float('nan'), 1)], 'InvalidEventClock'), ([(10, 1)], 'InvalidEventClock'), ([(-1, 1)], 'InvalidEventClock'), ([(0.9, 1), (0.8, 2)], 'InvalidEventClock')])
+def test_short_spikes_repeat_the_level_and_are_not_pulses():
+    # The live rack: clean 33 Hz pulses, 14 ms low and 16 ms high, with PWM spikes.
+    clock = [0.0]
+    w = t.PulseWindow(feedback()['tachometer'], lambda: clock[0])
+    real = []
+    for i in range(165):
+        real += [(i / 33 + 0.001, 1), (i / 33 + 0.017, 2)]
+    def level(stamp):
+        return [edge for when, edge in real if when <= stamp][-1]
+    spikes = [(stamp, level(stamp)) for stamp in (0.0023 + i / 200 for i in range(990))]
+    clock[0] = 5; w.update(numbered(real + spikes))
+    state = w.snapshot()
+    assert state['ready'] and state['pulseCount'] == 165 and state['rpm'] == 990
+
+
+@pytest.mark.parametrize('level', [1, 2])
+def test_stopped_fan_with_pwm_spikes_reads_zero(level):
+    # The output of a stopped fan rests high or low. Spikes must not hide the stall.
+    clock = [0.0]
+    w = t.PulseWindow(feedback()['tachometer'], lambda: clock[0])
+    clock[0] = 5; w.update([(i / 1000, i, level) for i in range(1, 5000)])
+    state = w.snapshot()
+    assert state['reason'] == 'NoPulses' and state['rpm'] == 0
+
+
+@pytest.mark.parametrize('events,reason', [([(1, 2, 2)], 'EventSequenceGap'), ([(float('nan'), 1, 2)], 'InvalidEventClock'), ([(10, 1, 2)], 'InvalidEventClock'), ([(-1, 1, 2)], 'InvalidEventClock'), ([(0.9, 1, 1), (0.8, 2, 2)], 'InvalidEventClock')])
 def test_invalid_events_do_not_publish_rpm(events, reason):
     clock = [0]
     w = t.PulseWindow(feedback()['tachometer'], lambda: clock[0])
@@ -138,9 +176,9 @@ def test_invalid_events_do_not_publish_rpm(events, reason):
 def test_signal_overflow_and_sequence_wrap():
     clock = [0]
     w = t.PulseWindow(feedback()['tachometer'], lambda: clock[0])
-    clock[0] = 1; w.sequence = 2**32 - 1; w.update([(0.5, 0)])
+    clock[0] = 1; w.sequence = 2**32 - 1; w.update([(0.5, 0, 2)])
     assert not w.error
-    w.update([(0.6, i) for i in range(1, 10002)])
+    w.update([(0.6, i, 1 + (i + 1) % 2) for i in range(1, 20003)])
     assert w.error == 'SignalOverflow' and not w.edges
 
 
@@ -226,12 +264,12 @@ def test_gpio_v2_request_abi_exclusive_input_and_bias(monkeypatch):
                             ('fd', c.c_int32)]
             request = Request.from_buffer_copy(buffer)
             assert c.sizeof(request) == 592
-            assert request.offsets[0] == 23 and request.config.flags == 4 | 32 | 256
+            assert request.offsets[0] == 23 and request.config.flags == 4 | 16 | 32 | 256
             assert request.config.num_attrs == 0 and request.num_lines == 1
-            assert request.event_buffer_size == 128 and not any(request.config.padding)
+            assert request.event_buffer_size == 4096 and not any(request.config.padding)
             assert struct.unpack_from('=I', buffer, 0)[0] == 23
-            assert struct.unpack_from('=Q', buffer, 288)[0] == 4 | 32 | 256
-            assert struct.unpack_from('=II', buffer, 560) == (1, 128)
+            assert struct.unpack_from('=Q', buffer, 288)[0] == 4 | 16 | 32 | 256
+            assert struct.unpack_from('=II', buffer, 560) == (1, 4096)
             struct.pack_into('=i', buffer, 588, 11)
     monkeypatch.setattr(t.fcntl, 'ioctl', ioctl)
     assert t.request_input(feedback()['tachometer']) == 11 and closed == [10]
@@ -255,7 +293,7 @@ def test_gpio_bias_and_release_on_failure(monkeypatch, pull, flag):
     def ioctl(fd, operation, buffer, mutate):
         if operation == 0x8044b401: buffer[:] = struct.pack('=32s32sI', b'chip', b'pinctrl-bcm2711', 58)
         else:
-            assert struct.unpack_from('=Q', buffer, 288)[0] == 4 | 32 | flag
+            assert struct.unpack_from('=Q', buffer, 288)[0] == 4 | 16 | 32 | flag
             raise OSError('busy')
     monkeypatch.setattr(t.fcntl, 'ioctl', ioctl)
     with pytest.raises(OSError, match='busy'): t.request_input(feedback(pull=pull)['tachometer'])
@@ -311,7 +349,7 @@ def test_reader_decodes_kernel_events_and_closes(monkeypatch):
     sensor.close(); assert closed == [11]
 
 
-@pytest.mark.parametrize('data', [b'', b'x', struct.pack('=QIIII6I', 0, 1, 23, 1, 1, *([0]*6))])
+@pytest.mark.parametrize('data', [b'', b'x', struct.pack('=QIIII6I', 0, 3, 23, 1, 1, *([0]*6))])
 def test_reader_errors_are_observable(monkeypatch, data):
     import threading
     from gpio_reader_support import DeferredReaderThread

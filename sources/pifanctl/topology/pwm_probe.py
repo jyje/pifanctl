@@ -84,7 +84,7 @@ class GpioPwmProbe(GpioTachometer):
     def __init__(self, config):
         self.window = PwmWindow(config)
         self.pin = config['gpio']['pin']
-        self.fd = request_input(config, both_edges=True)
+        self.fd = request_input(config, consumer=b'pifanctl-pwm-probe')
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._read, daemon=True, name='pifanctl-pwm-probe')
         try:

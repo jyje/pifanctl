@@ -135,7 +135,7 @@ def test_reader_decodes_both_edges_and_releases(monkeypatch):
     def read(*args):
         sensor.stop.set();return struct.pack('=QIIII6I',int(now*1e9),1,24,1,1,*([0]*6))
     monkeypatch.setattr(p.select,'select',lambda *a:([11],[],[]));monkeypatch.setattr(p.os,'read',read)
-    sensor._read();assert sensor.window.sequence==1 and calls==[{'both_edges':True}]
+    sensor._read();assert sensor.window.sequence==1 and calls==[{'consumer':b'pifanctl-pwm-probe'}]
     closed=[];monkeypatch.setattr(p.os,'close',closed.append);sensor.close();assert closed==[11]
 
 
@@ -209,4 +209,4 @@ def test_gpio_v2_both_edges_input_only_request(monkeypatch):
             assert struct.unpack_from('=II',buffer,560)==(1,4096)
             struct.pack_into('=i',buffer,588,11)
     monkeypatch.setattr(t.fcntl,'ioctl',ioctl)
-    assert t.request_input(feedback()['pwm'],both_edges=True)==11
+    assert t.request_input(feedback()['pwm'],consumer=b'pifanctl-pwm-probe')==11
