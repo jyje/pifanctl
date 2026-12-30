@@ -1,8 +1,8 @@
 {
-  "commit_sha": "53cf72c3466cc20e2ce85740f0b83f06064adcdb",
+  "commit_sha": "ef1e096416fb6fe39b97c23398a40abc73fab7f5",
   "coverage_version": "7.18.1",
   "event_name": "push",
-  "measured_at": "2026-12-28T17:59:28.361823+00:00",
+  "measured_at": "2026-12-30T11:30:06.812783+00:00",
   "metrics": {
     "branch_percent": 100.0,
     "covered_branches": 710,
@@ -14,5 +14,5 @@
   "python_version": "3.14",
   "schema_version": 1,
   "workflow_run_attempt": "1",
-  "workflow_run_id": "52352903498"
+  "workflow_run_id": "52740592212"
 }
