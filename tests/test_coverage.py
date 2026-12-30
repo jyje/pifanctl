@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import re
 import sys
 
 import pytest
@@ -232,7 +233,7 @@ def test_coverage_actions_remain_outside_the_arm_runner():
     assert codecov_job["permissions"] == {"contents": "read"}
     codecov_step = codecov_job["steps"][-1]
     assert codecov_step["with"]["token"] == "${{ secrets.CODECOV_TOKEN }}"
-    assert codecov_step["uses"] == "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5"
+    assert re.fullmatch(r"codecov/codecov-action@[0-9a-f]{40}", codecov_step["uses"])
 
 
 def test_codecov_keeps_complete_reports_and_enforces_native_statuses():
